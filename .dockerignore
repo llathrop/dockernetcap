@@ -1,0 +1,25 @@
+# Git
+.git
+.gitignore
+
+# Capture files (don't include in build context)
+captures/
+*.pcap
+
+# Documentation (not needed in image)
+README.md
+*.md
+
+# Editor files
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Claude Code
+.claude/

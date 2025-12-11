@@ -1,0 +1,229 @@
+# Packet Capture Configuration
+# =============================
+# This file configures the packet capture container behavior.
+# All settings have sensible defaults - you only need to specify what you want to change.
+
+# Output settings
+# ---------------
+# Controls where and how capture files are named
+output:
+  # Directory inside the container where captures are written
+  # This should be the mount point for your external storage
+  directory: /captures
+
+  # Prefix for capture filenames
+  # Files will be named: {prefix}_{interface}_{timestamp}.pcap
+  file_prefix: capture
+
+  # strftime format for timestamps in filenames
+  timestamp_format: "%Y%m%d_%H%M%S"
+
+# Interface configurations
+# ------------------------
+# Define which interfaces to capture from and their filters
+# Each interface runs as a separate tcpdump process
+interfaces:
+  # Default: Capture all traffic on all interfaces (except SSH)
+  # The 'any' pseudo-interface captures from all network interfaces
+  - name: any
+    enabled: true
+    # BPF filter expression (same syntax as tcpdump/wireshark)
+    # Exclude SSH to avoid capturing your own remote session
+    # TIP: If using remote storage, also exclude the storage server IP:
+    #      "not port 22 and not host YOUR_STORAGE_SERVER_IP"
+    filter: "not port 22"
+    # Per-interface options (override global settings)
+    options:
+      snaplen: 262144        # Capture full packets
+      buffer_size: 4096      # Kernel buffer in KB
+
+  # Example: Capture web traffic only (disabled by default)
+  # - name: any
+  #   enabled: false
+  #   filter: "tcp port 80 or tcp port 443"
+  #   options: {}
+
+  # Example: Capture DNS traffic only
+  # - name: any
+  #   enabled: false
+  #   filter: "udp port 53 or tcp port 53"
+  #   options:
+  #     snaplen: 512           # DNS packets are small
+
+  # Example: Capture ICMP (ping) traffic
+  # - name: any
+  #   enabled: false
+  #   filter: "icmp or icmp6"
+  #   options: {}
+
+# Capture settings
+# ----------------
+# Global settings for capture behavior
+capture:
+  # File rotation settings
+  rotation:
+    # Rotation type: time | size | none
+    # - time: Create new file every interval_seconds
+    # - size: Create new file when current reaches size_mb
+    # - none: Single file (not recommended for long captures)
+    type: time
+
+    # For time-based rotation: seconds between rotations
+    # 3600 = 1 hour, 1800 = 30 minutes, 86400 = 24 hours
+    interval_seconds: 3600
+
+    # For size-based rotation: maximum file size in MB
+    # tcpdump will rotate when this size is reached
+    size_mb: 100
+
+    # Maximum number of capture files to keep per interface
+    # Older files are automatically deleted when this limit is reached
+    # Set to 0 for unlimited (be careful with disk space!)
+    max_files: 24
+
+  # Capture limits
+  limits:
+    # Total capture duration in seconds
+    # Set to 0 for indefinite capture (run until stopped)
+    # Useful for time-limited diagnostic captures
+    # For single-run mode: set this to your desired capture time (e.g., 60)
+    duration_seconds: 0
+
+    # Stop after capturing this many packets
+    # Set to 0 for unlimited packets
+    # Useful for quick samples or debugging
+    packet_count: 0
+
+  # Global capture options (can be overridden per-interface)
+  options:
+    # Snapshot length: bytes to capture per packet
+    # 262144 (256KB) captures full packets including jumbo frames
+    # Use smaller values (96, 128) if you only need headers
+    snaplen: 262144
+
+    # Kernel buffer size in KB
+    # Larger buffers help prevent packet drops on busy networks
+    # Default: 4096 (4MB)
+    buffer_size: 4096
+
+  # Process behavior
+  behavior:
+    # Automatically restart capture if tcpdump exits unexpectedly
+    restart_on_failure: true
+
+    # Seconds to wait for graceful shutdown when stopping
+    shutdown_timeout: 10
+
+# Storage / Remote Mount Configuration
+# -------------------------------------
+# Configure remote storage to be mounted automatically when the container starts.
+# The container will mount the remote storage to the output.directory path.
+#
+# IMPORTANT: When using remote mounts, the container requires:
+#   - SYS_ADMIN capability (for mount operations)
+#   - privileged: true (recommended for reliable mounting)
+#
+# Credentials can be specified here OR via environment variables:
+#   MOUNT_USERNAME - Username for SMB/NFS authentication
+#   MOUNT_PASSWORD - Password for SMB/NFS authentication
+#   MOUNT_DOMAIN   - Domain for SMB authentication (optional)
+#
+# Environment variables override values in this file for security.
+
+storage:
+  # Mount type: none | nfs | smb | local
+  # - none: No automatic mounting (use Docker volume mounts instead)
+  # - nfs: Mount NFS share
+  # - smb: Mount SMB/CIFS share (Windows shares, Samba)
+  # - local: Use local directory (no mounting needed)
+  type: none
+
+  # NFS Mount Configuration
+  # -----------------------
+  # Example: server:/export/path
+  nfs:
+    # NFS server hostname or IP
+    server: ""
+    # Export path on the NFS server
+    path: ""
+    # NFS version: 3 | 4 | 4.1 | 4.2 (default: auto-negotiate)
+    version: ""
+    # Mount options (comma-separated)
+    # Common options: rw, soft, intr, timeo=600, retrans=2
+    options: "rw,soft,intr"
+
+  # SMB/CIFS Mount Configuration
+  # ----------------------------
+  # Example: //server/share
+  smb:
+    # SMB server hostname or IP
+    server: ""
+    # Share name on the server
+    share: ""
+    # Username (or use MOUNT_USERNAME env var)
+    username: ""
+    # Password (or use MOUNT_PASSWORD env var - RECOMMENDED)
+    password: ""
+    # Domain (optional, or use MOUNT_DOMAIN env var)
+    domain: ""
+    # SMB version: 2.0 | 2.1 | 3.0 | 3.1.1 (default: auto-negotiate)
+    version: ""
+    # Mount options (comma-separated)
+    # Common options: rw, file_mode=0644, dir_mode=0755
+    options: "rw"
+
+  # Retry settings for mount failures
+  retry:
+    # Number of mount attempts before failing
+    attempts: 3
+    # Seconds to wait between retry attempts
+    delay_seconds: 5
+
+# =============================================================================
+# STORAGE CONFIGURATION EXAMPLES
+# =============================================================================
+#
+# Example 1: NFS Mount
+# --------------------
+# storage:
+#   type: nfs
+#   nfs:
+#     server: "nas.example.com"
+#     path: "/exports/captures"
+#     version: "4.1"
+#     options: "rw,soft,intr,timeo=600"
+#
+# Example 2: SMB Mount (with credentials in env vars - RECOMMENDED)
+# -----------------------------------------------------------------
+# storage:
+#   type: smb
+#   smb:
+#     server: "fileserver.example.com"
+#     share: "captures"
+#     # Set MOUNT_USERNAME and MOUNT_PASSWORD environment variables
+#     options: "rw,file_mode=0644,dir_mode=0755"
+#
+# Then run:
+#   MOUNT_USERNAME=user MOUNT_PASSWORD=pass docker compose --profile remote-mount up -d
+#
+# Example 3: SMB Mount (with credentials in config - NOT RECOMMENDED)
+# -------------------------------------------------------------------
+# storage:
+#   type: smb
+#   smb:
+#     server: "192.168.1.100"
+#     share: "captures"
+#     username: "captureuser"
+#     password: "secretpassword"
+#     domain: "WORKGROUP"
+#     options: "rw"
+#
+# Example 4: AWS EFS (via NFS)
+# ----------------------------
+# storage:
+#   type: nfs
+#   nfs:
+#     server: "fs-12345678.efs.us-east-1.amazonaws.com"
+#     path: "/"
+#     version: "4.1"
+#     options: "rw,hard,timeo=600,retrans=2,noresvport"

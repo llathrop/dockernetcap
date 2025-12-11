@@ -1,0 +1,2 @@
+# This file ensures the captures directory exists when cloning the repo.
+# Capture files (*.pcap) are ignored by .gitignore.

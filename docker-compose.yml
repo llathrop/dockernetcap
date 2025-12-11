@@ -1,0 +1,152 @@
+# Docker Compose for Packet Capture Container
+# ============================================
+# This file provides an easy way to deploy the packet capture container.
+#
+# USAGE MODES:
+# 1. Local storage (default): Captures saved to ./captures on host
+# 2. Remote storage (NFS/SMB): Container auto-mounts based on config file
+#
+# For remote mounts from within the container, set storage.type in
+# config/capture-config.yaml and use the privileged profile below.
+
+services:
+  # Default profile: Local storage only (no auto-mount)
+  packet-capture:
+    build: .
+    image: packet-capture:latest
+    container_name: packet-capture
+
+    # REQUIRED: Host network mode to access host interfaces
+    network_mode: host
+
+    # REQUIRED: Capabilities for packet capture
+    cap_add:
+      - NET_RAW
+      - NET_ADMIN
+
+    # Volume mounts
+    volumes:
+      # Configuration directory (read-only)
+      - ./config:/config:ro
+
+      # Capture output directory (local mount)
+      # For remote mounts configured in capture-config.yaml,
+      # use the 'packet-capture-remote' service below instead
+      - ./captures:/captures
+
+    # Environment variables
+    environment:
+      - CONFIG_FILE=/config/capture-config.yaml
+      - CAPTURE_DIR=/captures
+
+    # Restart policy
+    restart: unless-stopped
+
+    # Logging configuration
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ==========================================================================
+  # REMOTE MOUNT PROFILE
+  # ==========================================================================
+  # Use this service when you want the container to auto-mount NFS/SMB storage
+  # based on the storage section in capture-config.yaml
+  #
+  # Start with: docker compose up -d packet-capture-remote
+  # ==========================================================================
+  packet-capture-remote:
+    build: .
+    image: packet-capture:latest
+    container_name: packet-capture-remote
+    profiles:
+      - remote-mount
+
+    # REQUIRED: Host network mode
+    network_mode: host
+
+    # REQUIRED: Privileged mode for mounting filesystems
+    # Alternatively, you can use cap_add: [SYS_ADMIN] but privileged is more reliable
+    privileged: true
+
+    # Capabilities for packet capture (included in privileged, but explicit)
+    cap_add:
+      - NET_RAW
+      - NET_ADMIN
+      - SYS_ADMIN
+
+    # Volume mounts - only config, captures will be mounted by container
+    volumes:
+      - ./config:/config:ro
+
+    # Environment variables for mount credentials (secure method)
+    # Pass credentials from host environment: MOUNT_USERNAME=user MOUNT_PASSWORD=pass docker compose ...
+    environment:
+      - CONFIG_FILE=/config/capture-config.yaml
+      - CAPTURE_DIR=/captures
+      - MOUNT_USERNAME=${MOUNT_USERNAME:-}
+      - MOUNT_PASSWORD=${MOUNT_PASSWORD:-}
+      - MOUNT_DOMAIN=${MOUNT_DOMAIN:-}
+
+    restart: unless-stopped
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+# =============================================================================
+# EXAMPLE CONFIGURATIONS
+# =============================================================================
+#
+# EXAMPLE 1: NFS Mount (configure in capture-config.yaml)
+# -------------------------------------------------------
+# storage:
+#   type: nfs
+#   nfs:
+#     server: "192.168.1.100"
+#     path: "/exports/captures"
+#     version: "4.1"
+#     options: "rw,soft,intr"
+#
+# Then run: docker compose --profile remote-mount up -d packet-capture-remote
+#
+# EXAMPLE 2: SMB Mount with environment credentials
+# -------------------------------------------------
+# In capture-config.yaml:
+#   storage:
+#     type: smb
+#     smb:
+#       server: "fileserver.local"
+#       share: "captures"
+#       options: "rw"
+#
+# Then run with credentials:
+#   MOUNT_USERNAME=user MOUNT_PASSWORD=pass \
+#     docker compose --profile remote-mount up -d packet-capture-remote
+#
+# EXAMPLE 3: AWS EFS (configure as NFS)
+# -------------------------------------
+# storage:
+#   type: nfs
+#   nfs:
+#     server: "fs-12345678.efs.us-east-1.amazonaws.com"
+#     path: "/"
+#     version: "4.1"
+#     options: "rw,hard,timeo=600,retrans=2,noresvport"
+#
+# =============================================================================
+# HOST-SIDE MOUNT ALTERNATIVE
+# =============================================================================
+# If you prefer to mount the remote storage on the host instead of in the
+# container, use the default 'packet-capture' service and mount to ./captures:
+#
+# # On host:
+# sudo mount -t nfs nas:/exports/captures ./captures
+# # Or for SMB:
+# sudo mount -t cifs //server/share ./captures -o username=user,password=pass
+#
+# Then: docker compose up -d packet-capture
